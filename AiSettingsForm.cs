@@ -30,7 +30,7 @@ namespace CorbolSys
         }
 
         readonly Action changed;
-        readonly CheckBox chkOn, chkAnon, chkGpu;
+        readonly CheckBox chkOn, chkAnon, chkGpu, chkCcWeb;
         readonly RadioButton rLocal, rClaude, rClaudeCode, rOpenAi;
         readonly TextBox txtClaudeKey, txtOaKey;
         readonly ComboBox cbLocalModel, cbClaudeModel, cbEffort, cbCcModel, cbCcAccount, cbUrl, cbOaModel;
@@ -128,7 +128,7 @@ namespace CorbolSys
             y += 26;
             string ccExe = ClaudeCodeProvider.FindExe();
             ccCtl.Add(Note(ccExe != null
-                ? L.T("Installato. Senza strumenti: riceve solo il testo dell'analisi.", "Installed. No tools: it only receives the analysis text.")
+                ? L.T("Installato. Riceve solo il testo dell'analisi; se lo permetti sotto, può anche cercare su internet.", "Installed. It only receives the analysis text; if you allow it below, it can also search the internet.")
                 : L.T("Claude Code non è installato su questo PC: installalo e fai il login con il tuo account Claude.", "Claude Code is not installed on this PC: install it and log in with your Claude account."),
                 L1, y, W, 46));
             y += 50;
@@ -149,7 +149,14 @@ namespace CorbolSys
             btnLogin.Click += delegate { LoginAgain(); };
             ccCtl.Add(btnAddAcc);
             ccCtl.Add(btnLogin);
-            y += 36;
+            y += 32;
+            // internet: solo per Claude Code, spento all'inizio
+            chkCcWeb = new CheckBox { Text = L.T("Permetti di cercare e leggere siti internet", "Allow searching and reading websites"), AutoSize = true, Location = new Point(L1, y) };
+            ccCtl.Add(chkCcWeb);
+            y += 24;
+            ccCtl.Add(Note(L.T("Parole della richiesta possono arrivare al motore di ricerca e ai siti aperti.",
+                               "Words from the request may reach the search engine and the sites opened."), L1, y, W, 34));
+            y += 40;
 
             // ---- compatibile OpenAI ----
             rOpenAi = new RadioButton { Text = L.T("Servizio compatibile OpenAI (OpenAI, Ollama, LM Studio...)", "OpenAI-compatible service (OpenAI, Ollama, LM Studio...)"), AutoSize = true, Location = new Point(L0, y) };
@@ -208,6 +215,7 @@ namespace CorbolSys
             if (ci < 0) { cbCcModel.Items.Add(new Item(ccm, ccm)); ci = cbCcModel.Items.Count - 1; }
             cbCcModel.SelectedIndex = ci;
             FillAccounts(AiSettings.ClaudeCodeConfig);
+            chkCcWeb.Checked = AiSettings.ClaudeCodeWeb;
             string lm = AiSettings.LocalModel;
             cbLocalModel.SelectedIndex = Math.Max(0, cbLocalModel.Items.Cast<Item>().ToList().FindIndex(i => i.Id == lm));
             chkGpu.Checked = AiSettings.LocalVariant != "cpu";
@@ -449,6 +457,7 @@ namespace CorbolSys
             AiSettings.Provider = rOpenAi.Checked ? AiSettings.OpenAi : rClaude.Checked ? AiSettings.Claude : rClaudeCode.Checked ? AiSettings.ClaudeCode : AiSettings.Local;
             AiSettings.ClaudeCodeModel = ((Item)cbCcModel.SelectedItem).Id;
             AiSettings.ClaudeCodeConfig = SelectedAccount();
+            AiSettings.ClaudeCodeWeb = chkCcWeb.Checked;
             AiSettings.LocalModel = SelectedModel().Id;
             AiSettings.LocalVariant = SelectedVariant();
             AiSettings.ClaudeKey = txtClaudeKey.Text.Trim();

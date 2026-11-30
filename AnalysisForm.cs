@@ -156,6 +156,7 @@ namespace CorbolSys
                 ask.Controls.Add(btnAsk);
                 // servizio e account in uso, sempre visibile sotto i pulsanti
                 lblService = new Label { Dock = DockStyle.Top, Height = 22, AutoEllipsis = true, ForeColor = Color.DimGray, TextAlign = ContentAlignment.MiddleLeft };
+                AiWeb.Mark(lblService);   // pallino verde con la ricerca su internet attiva
                 UpdateService();
                 Activated += delegate { UpdateService(); };   // per esempio dopo un cambio di account nelle impostazioni
                 right.Controls.Add(txtAi);
@@ -506,6 +507,13 @@ namespace CorbolSys
                     if (aiCts == cts) ShowAi(head + shown);
                 });
             };
+            var ccp = prov as ClaudeCodeProvider;
+            if (ccp != null && ccp.Web)   // ricerche su internet: una riga "» " come i controlli (non entra nella risposta)
+                ccp.ToolUse = use =>
+                {
+                    lock (acc) acc.Append((acc.Length > 0 && acc[acc.Length - 1] != '\n' ? "\n" : "") + "» " + AiWeb.Note(use).Trim('(', ')') + "\n\n");
+                    refresh();
+                };
             int calls = 0;
             var sentLog = new StringBuilder();
             req.RunTool = delegate (AiToolCall c)
@@ -595,6 +603,7 @@ namespace CorbolSys
             var p = AiSettings.CurrentProvider();
             string s = p != null ? ClaudeCodeProvider.DisplayNameOf(p) : L.T("non configurato", "not set up");
             lblService.Text = L.F("Servizio: {0}", "Service: {0}", s);
+            lblService.Invalidate();
         }
 
         void ShowSent()

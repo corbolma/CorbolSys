@@ -6,6 +6,7 @@
 // Niente SDK (non esistono per .NET Framework/C# 5): HTTP e JSON a mano, con JavaScriptSerializer.
 // Compatibile con il compilatore csc di .NET Framework 4.x (C# 5).
 using System;
+using System.Drawing;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
@@ -653,6 +654,10 @@ namespace CorbolSys
         public static string ClaudeCodeModel { get { return Settings.Get("ai.claudecode.model", ""); } set { Settings.Set("ai.claudecode.model", value); } }
         // Claude Code: account da usare = cartella di configurazione (CLAUDE_CONFIG_DIR); vuoto = predefinito
         public static string ClaudeCodeConfig { get { return Settings.Get("ai.claudecode.config", ""); } set { Settings.Set("ai.claudecode.config", value); } }
+        // Claude Code può cercare e leggere siti internet (spento all'inizio)
+        public static bool ClaudeCodeWeb { get { return Settings.Get("ai.claudecode.web", false); } set { Settings.Set("ai.claudecode.web", value); } }
+        // La ricerca su internet è davvero in uso: assistente acceso, con Claude Code e il permesso dato
+        public static bool WebActive { get { return Enabled && Provider == ClaudeCode && ClaudeCodeWeb; } }
 
         public static string OpenAiUrl { get { return Settings.Get("ai.openai.url", "https://api.openai.com/v1"); } set { Settings.Set("ai.openai.url", value); } }
         public static string OpenAiKey { get { return Secret.Unprotect(Settings.Get("ai.openai.key", "")); } set { Settings.Set("ai.openai.key", Secret.Protect(value)); } }
@@ -678,7 +683,7 @@ namespace CorbolSys
         public static IAiProvider CurrentProvider()
         {
             if (Provider == Local) return LocalAi.Instance;
-            if (Provider == ClaudeCode) return new ClaudeCodeProvider { Model = ClaudeCodeModel, ConfigDir = ClaudeCodeConfig };
+            if (Provider == ClaudeCode) return new ClaudeCodeProvider { Model = ClaudeCodeModel, ConfigDir = ClaudeCodeConfig, Web = ClaudeCodeWeb };
             if (Provider == OpenAi)
             {
                 if (OpenAiModel.Length == 0 || OpenAiUrl.Length == 0) return null;
@@ -707,5 +712,64 @@ namespace CorbolSys
         public static void Set(string key, int v) { Values[key] = v.ToString(CultureInfo.InvariantCulture); }
         public static void Set(string key, string v) { Values[key] = v ?? ""; }
         public static void Set(string key, bool v) { Values[key] = v ? "1" : "0"; }
+    }
+
+    // Ricerca su internet dell'assistente (Claude Code, se l'utente lo permette): pallino verde e note da mostrare
+    static class AiWeb
+    {
+        static Bitmap dot;
+
+        // Pallino verde da mettere dove si apre l'assistente quando la ricerca su internet è attiva
+        public static Bitmap Dot(int px)
+        {
+            if (dot != null && dot.Width == px) return dot;
+            var b = new Bitmap(px, px);
+            using (var g = Graphics.FromImage(b))
+            using (var br = new SolidBrush(Color.FromArgb(34, 197, 94)))
+            using (var pen = new Pen(Color.FromArgb(21, 128, 61)))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.FillEllipse(br, 0.5f, 0.5f, px - 1.5f, px - 1.5f);
+                g.DrawEllipse(pen, 0.5f, 0.5f, px - 1.5f, px - 1.5f);
+            }
+            return dot = b;
+        }
+
+        // Pallino verde subito dopo il testo di un'etichetta (es. "Servizio: ..."), finché la ricerca su internet è attiva.
+        // Si chiama una volta, quando si crea l'etichetta; dopo un cambio di impostazioni basta label.Invalidate().
+        public static void Mark(System.Windows.Forms.Label label)
+        {
+            label.Paint += (s, e) =>
+            {
+                if (!AiSettings.WebActive || label.Text.Length == 0) return;
+                int d = Math.Max(8, (int)Math.Round(label.Font.Height * 0.6));
+                int x = System.Windows.Forms.TextRenderer.MeasureText(e.Graphics, label.Text, label.Font).Width + d / 3;
+                x = Math.Min(x, label.ClientSize.Width - d - 1);
+                var img = Dot(d);
+                int y = label.TextAlign == ContentAlignment.MiddleLeft ? (label.ClientSize.Height - d) / 2 : Math.Max(0, (label.Font.Height - d) / 2 + 1);
+                e.Graphics.DrawImage(img, x, y, d, d);
+            };
+        }
+
+        public static string Tip { get { return L.T("Ricerca su internet attiva: l'assistente può cercare e leggere siti", "Internet search on: the assistant can search and read websites"); } }
+
+        public static string Welcome
+        {
+            get
+            {
+                return L.T("Ricerca su internet attiva: per rispondere l'assistente può cercare e leggere siti (si cambia nelle impostazioni dell'assistente).",
+                           "Internet search is on: to answer, the assistant can search and read websites (change it in the assistant settings).");
+            }
+        }
+
+        // Nota per una ricerca o una pagina aperta dall'assistente ("search:<cosa>" o "fetch:<indirizzo>", da ClaudeCodeProvider.ToolUse)
+        public static string Note(string use)
+        {
+            bool fetch = use.StartsWith("fetch:");
+            string what = use.Substring(use.IndexOf(':') + 1).Trim();
+            if (what.Length > 120) what = what.Substring(0, 120) + "…";
+            if (fetch) return what.Length == 0 ? L.T("(apre una pagina)", "(opens a page)") : L.F("(apre {0})", "(opens {0})", what);
+            return what.Length == 0 ? L.T("(cerca su internet)", "(searches the internet)") : L.F("(cerca su internet: «{0}»)", "(searches the internet: “{0}”)", what);
+        }
     }
 }

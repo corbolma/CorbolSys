@@ -292,7 +292,16 @@ namespace CorbolSys
             menu.Items.Add(Mi("Spazio su disco...", "Disk space...", delegate { DiskSpaceForm.ShowOnce(appIcon, null); }));
             menu.Items.Add(Mi("Pulizia disco...", "Disk cleanup...", delegate { CleanupForm.ShowOnce(appIcon); }));
             menu.Items.Add(Mi("Porte aperte...", "Open ports...", delegate { PortsForm.ShowOnce(appIcon); }));
-            menu.Items.Add(Mi("Assistente AI...", "AI assistant...", delegate { AiSettingsForm.ShowOnce(appIcon, null); }));
+            var miAi = Mi("Assistente AI...", "AI assistant...", delegate { AiSettingsForm.ShowOnce(appIcon, null); });
+            menu.Items.Add(miAi);
+            // ricerca su internet attiva: pallino verde accanto a "Assistente AI..." (e nel suggerimento)
+            menu.Opening += delegate
+            {
+                bool web = AiSettings.WebActive;
+                miAi.Image = web ? AiWeb.Dot((int)Math.Round(10 * menu.DeviceDpi / 96.0)) : null;
+                miAi.ImageScaling = ToolStripItemImageScaling.None;
+                miAi.ToolTipText = web ? AiWeb.Tip : null;
+            };
             menu.Items.Add(Corbol.Link.OpenInMenu(L.T("App Corbol", "Corbol apps"), null));
             menu.Items.Add(Mi("Gestione attività", "Task Manager", delegate { Launch("taskmgr.exe", ""); }));
             menu.Items.Add(Mi("Copia stato attuale", "Copy current status", delegate { try { Clipboard.SetText(StatusText()); tray.ShowBalloonTip(1500, "CorbolSys", L.T("Stato copiato negli appunti", "Status copied to clipboard"), ToolTipIcon.Info); } catch { } }));
