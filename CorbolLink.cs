@@ -1,10 +1,11 @@
-// CorbolLink: le app Corbol si parlano. FILE CONDIVISO: è identico in tutte le app (corbol3D, corbolFile, corbolImg, corbolIp,
+// CorbolLink: le app Corbol si parlano. FILE CONDIVISO: è identico in tutte le app (corbol3D, corbolCalc, corbolFile, corbolImg, corbolIp,
 // corbolMusic, corbolPad, corbolPrompt, corbolSup, corbolSys, corbolZ); quando lo cambi, copialo uguale in tutte.
 //
 // - Trova le altre app (cartella accanto, come nei sorgenti, oppure %LOCALAPPDATA%\Programs\<App>) e le avvia con file o cartelle.
 // - Ogni app aperta ascolta su una named pipe ("CorbolLink.<App>.<utente>.<sessione>", solo per l'utente, non dalla rete):
 //   le altre le mandano un comando (verbo + argomenti) e ricevono una risposta di testo.
-// - Menu "Apri in": le app Corbol installate che sanno aprire i file scelti.
+// - Menu "Apri in": le app Corbol installate che sanno aprire i file scelti oppure riceverne il contenuto
+//   (un testo, una tabella: anche se il file non è salvato o l'altra app non sa leggerlo).
 //   All'avvio: Link.Start(...), poi Link.Handle(...) per ogni comando, infine Link.Ready().
 // - Assistente IA: Link.AiPrompt() spiega al modello le altre app; nella risposta il modello scrive
 //   <corbol app="CorbolPad" verb="text" arg="Titolo">testo</corbol> e l'app, dopo la conferma dell'utente, esegue il comando.
@@ -36,6 +37,22 @@ namespace Corbol
         public string It, En;   // a cosa serve, per i menu
         public string[] Ext;    // file che apre: estensioni (".txt"), "*" = qualsiasi file, "dir" = cartelle
         public string Verbs;    // comandi oltre a show / open, spiegati all'IA (in inglese)
+        public string[] Skip;   // con "*": file che comunque non sa aprire (binari)
+        public string TextVerb; // comando che riceve un contenuto: argomenti titolo, testo
+        public string[] Takes;  // che contenuti riceve con TextVerb: "text", "table", "abc"
+    }
+
+    // Il contenuto di una scheda da mandare a un'altra app (menu "Apri in")
+    public sealed class LinkContent
+    {
+        public string Title, Text;
+        public string Kind;     // "text", "table" (CSV, TSV o tabella Markdown), "abc" (spartito)
+
+        public LinkContent(string title, string text, string kind = null)
+        {
+            Title = title; Text = text ?? "";
+            Kind = kind ?? Link.GuessKind(Text);
+        }
     }
 
     public sealed class LinkAction
@@ -61,7 +78,11 @@ namespace Corbol
         public static readonly LinkApp[] Apps =
         {
             new LinkApp { Name = "Corbol3D", It = "Disegno 3D per stampanti", En = "3D design for printers", Ext = new[] { ".c3d" },
-                Verbs = "open <.c3d project files>; ask <request>: sends a design request to the Corbol3D assistant (e.g. \"a hexagonal pen holder 10 cm tall\")." },
+                Verbs = "open <.c3d project files>; ask <request>: sends a design request to the Corbol3D assistant (e.g. \"a hexagonal pen holder 10 cm tall\"); " +
+                        "bom: returns the bill of materials of the current design as CSV (one row per printed part: size, volume, estimated weight, filament, print time, cost formulas)." },
+            new LinkApp { Name = "CorbolCalc", It = "Fogli di calcolo", En = "Spreadsheets", Ext = new[] { ".csv", ".tsv", ".xlsx", ".ods" },
+                TextVerb = "text", Takes = new[] { "table" },
+                Verbs = "open <.csv, .tsv, .xlsx or .ods files>; text <title> <table as CSV, TSV or a Markdown table>: opens a new sheet with that table (cells starting with = are formulas, e.g. =SUM(B2:B9)); get: returns the active sheet as CSV." },
             new LinkApp { Name = "CorbolFile", It = "Gestione dei file", En = "File manager", Ext = new[] { "dir", "*" },
                 Verbs = "open <folder or file>: shows that folder (and selects the file)." },
             new LinkApp { Name = "CorbolImg", It = "Immagini", En = "Images",
@@ -70,8 +91,12 @@ namespace Corbol
             new LinkApp { Name = "CorbolIp", It = "Rete e connessione", En = "Network and connection", Ext = new string[0],
                 Verbs = "status: returns the current network status as text (addresses, connection, speed)." },
             new LinkApp { Name = "CorbolMusic", It = "Spartiti e musica", En = "Scores and music", Ext = new[] { ".abc" },
+                TextVerb = "abc", Takes = new[] { "abc" },
                 Verbs = "open <.abc files>; abc <title> <ABC notation text>: opens that tune in a new tab." },
             new LinkApp { Name = "CorbolPad", It = "Editor di testo", En = "Text editor", Ext = new[] { "*" },
+                Skip = new[] { ".xlsx", ".xls", ".ods", ".docx", ".pdf", ".zip", ".7z", ".exe", ".dll", ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp",
+                    ".tif", ".tiff", ".ico", ".heic", ".avif", ".mp3", ".wav", ".mp4", ".mid", ".stl", ".3mf" },
+                TextVerb = "text", Takes = new[] { "text", "table", "abc" },
                 Verbs = "open <text files>; text <title> <text>: opens a new tab with that text (good for long texts, code, notes)." },
             new LinkApp { Name = "CorbolPrompt", It = "Terminale", En = "Terminal", Ext = new[] { "dir" },
                 Verbs = "open <folder>: new terminal tab in that folder; paste <command> [folder]: new tab with the command typed but NOT run (the user presses Enter)." },
@@ -79,8 +104,11 @@ namespace Corbol
                 Verbs = "request <text>: opens a new support request with that text as the description (the user reviews and sends it)." },
             new LinkApp { Name = "CorbolSys", It = "Stato del PC", En = "PC health", Ext = new string[0],
                 Verbs = "status: returns a short status of the PC (CPU, memory, disks, temperature, battery); report: returns a full analysis of the PC (problems, programs, disks, updates, security); it takes about 10 seconds." },
-            new LinkApp { Name = "CorbolZ", It = "Ipotesi di Riemann", En = "Riemann Hypothesis", Ext = new string[0],
-                Verbs = "ask <question>: sends a question to the CorbolZ mathematical assistant." },
+            new LinkApp { Name = "CorbolZ", It = "Ipotesi di Riemann e grafici 3D/4D", En = "Riemann Hypothesis and 3D/4D plots", Ext = new[] { ".csv", ".tsv" },
+                TextVerb = "table", Takes = new[] { "table" },
+                Verbs = "ask <question>: sends a question to the CorbolZ mathematical assistant; open <.csv or .tsv files>: plots them; " +
+                        "table <title> <table as CSV, TSV or a Markdown table>: plots its numeric columns in a new tab (x, y, z, w = 4th dimension, color = 5th; a text column gives the labels); " +
+                        "get: returns the data of the current scene as CSV." },
         };
 
         public static string Self { get; private set; }
@@ -133,9 +161,30 @@ namespace Corbol
         public static bool Opens(LinkApp a, string path)
         {
             if (Directory.Exists(path)) return a.Ext.Contains("dir");
-            if (a.Ext.Contains("*")) return true;
             string ext = Path.GetExtension(path).ToLowerInvariant();
-            return a.Ext.Contains(ext);
+            if (a.Ext.Contains(ext)) return true;
+            return a.Ext.Contains("*") && (a.Skip == null || !a.Skip.Contains(ext));
+        }
+
+        public static bool Takes(LinkApp a, LinkContent c)
+        {
+            return c != null && a.TextVerb != null && a.Takes != null && a.Takes.Contains(c.Kind);
+        }
+
+        // Che cos'è un testo: "abc" (spartito), "table" (righe con lo stesso numero di separatori, o tabella Markdown), altrimenti "text"
+        public static string GuessKind(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return "text";
+            var lines = text.Replace("\r", "").Split('\n').Select(l => l.TrimEnd()).Where(l => l.Length > 0).Take(200).ToList();
+            if (lines.Count < 2) return "text";
+            if (Regex.IsMatch(text, @"^X:\s*\d", RegexOptions.Multiline) && Regex.IsMatch(text, @"^K:", RegexOptions.Multiline)) return "abc";
+            if (lines.Count(l => l.TrimStart().StartsWith("|")) >= 2) return "table";
+            foreach (char sep in new[] { '\t', ';', ',' })
+            {
+                int n = lines[0].Count(ch => ch == sep);
+                if (n >= 1 && lines.All(l => l.Count(ch => ch == sep) == n)) return "table";
+            }
+            return "text";
         }
 
         // ---------- server: questa app riceve i comandi ----------
@@ -384,33 +433,43 @@ namespace Corbol
         // ---------- menu "Apri in" ----------
 
         // Sottomenu con le app Corbol installate. paths: i file o le cartelle da aprire (null o vuoto: avvia l'app o la porta davanti).
-        public static ToolStripMenuItem OpenInMenu(Func<IList<string>> paths) { return OpenInMenu(null, paths); }
-        public static ToolStripMenuItem OpenInMenu(string title, Func<IList<string>> paths)
+        // content: il contenuto della scheda (null = nessuno), per le app che non aprono quei file ma sanno riceverlo.
+        // Con file o contenuto il menu mostra solo le app che ricevono qualcosa; il file ha la precedenza sul contenuto.
+        public static ToolStripMenuItem OpenInMenu(Func<IList<string>> paths) { return OpenInMenu(null, paths, null); }
+        public static ToolStripMenuItem OpenInMenu(string title, Func<IList<string>> paths) { return OpenInMenu(title, paths, null); }
+        public static ToolStripMenuItem OpenInMenu(string title, Func<IList<string>> paths, Func<LinkContent> content)
         {
             var root = new ToolStripMenuItem(title ?? Tr("Apri in", "Open in"));
             root.DropDownItems.Add(new ToolStripMenuItem("…") { Enabled = false });
-            root.DropDownOpening += delegate { Fill(root, paths); };
+            root.DropDownOpening += delegate { Fill(root, paths, content); };
             return root;
         }
 
-        static void Fill(ToolStripMenuItem root, Func<IList<string>> paths)
+        static void Fill(ToolStripMenuItem root, Func<IList<string>> paths, Func<LinkContent> content)
         {
             root.DropDownItems.Clear();
             IList<string> p = null;
             try { p = paths == null ? null : paths(); } catch { }
             var list = p == null ? new List<string>() : p.Where(x => !string.IsNullOrEmpty(x)).ToList();
+            LinkContent ct = null;
+            try { ct = content == null ? null : content(); } catch { }
             foreach (var a in Installed())
             {
                 var app = a;
-                bool can = list.Count == 0 || list.All(x => Opens(app, x));
-                if (!can) continue;
+                bool byPath = list.Count > 0 && list.All(x => Opens(app, x));
+                bool byText = !byPath && Takes(app, ct);
+                if (!byPath && !byText && (list.Count > 0 || ct != null)) continue;
                 var it = new ToolStripMenuItem(app.Name + "  —  " + Tr(app.It, app.En));
                 it.Click += delegate
                 {
                     var owner = root.Owner != null ? root.Owner.FindForm() : null;
                     new Thread(delegate ()
                     {
-                        try { Open(app.Name, list); }
+                        try
+                        {
+                            if (byText) Call(app.Name, app.TextVerb, new[] { ct.Title ?? "", ct.Text });
+                            else Open(app.Name, list);
+                        }
                         catch (Exception ex)
                         {
                             if (owner != null && owner.IsHandleCreated)
@@ -421,8 +480,8 @@ namespace Corbol
                 root.DropDownItems.Add(it);
             }
             if (root.DropDownItems.Count == 0)
-                root.DropDownItems.Add(new ToolStripMenuItem(list.Count == 0 ? Tr("Nessun'altra app Corbol installata", "No other Corbol app installed")
-                    : Tr("Nessuna app Corbol apre questo file", "No Corbol app opens this file")) { Enabled = false });
+                root.DropDownItems.Add(new ToolStripMenuItem(list.Count == 0 && ct == null ? Tr("Nessun'altra app Corbol installata", "No other Corbol app installed")
+                    : Tr("Nessuna app Corbol apre questo contenuto", "No Corbol app opens this content")) { Enabled = false });
         }
 
         // ---------- assistente IA ----------
