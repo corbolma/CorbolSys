@@ -188,6 +188,18 @@ and records a per-minute summary (24 hours in memory, optionally 7 days on disk)
 - **Privacy:** no telemetry; monitoring makes no network connections. Data goes out only to the AI service you choose,
   when you press *Explain* or *Ask*, and to `api.github.com` when checking for updates.
 
+## App Corbol / Corbol apps
+Le app Corbol installate sullo stesso PC lavorano insieme: si aprono l'una con l'altra file e testi e si mandano comandi ([come funziona](https://github.com/corbolma/CorbolSys/wiki/App-Corbol)).
+The Corbol apps installed on the same PC work together: they open files and text in each other and exchange commands ([how it works](https://github.com/corbolma/CorbolSys/wiki/Corbol-apps)).
+
+| App | Italiano | English |
+|---|---|---|
+| [CorbolImg](https://github.com/corbolma/CorbolImg) | Visualizzatore di immagini con convertitore integrato | Image viewer with a built-in converter |
+| [CorbolIp](https://github.com/corbolma/CorbolIp) | Widget della rete: IP, DNS, velocità, Wi-Fi, VPN | Network widget: IP, DNS, speed, Wi-Fi, VPN |
+| [CorbolMusic](https://github.com/corbolma/CorbolMusic) | Comporre musica con l'IA: spartito, ascolto, lezioni | Compose music with AI: score, playback, lessons |
+| [CorbolPad](https://github.com/corbolma/CorbolPad) | Blocco note a schede, veloce anche con file grandi | Tabbed notepad, fast even with large files |
+| [CorbolPrompt](https://github.com/corbolma/CorbolPrompt) | Terminale a schede con assistente IA e Lisp | Tabbed terminal with an AI assistant and Lisp |
+
 ## Componenti di terze parti / Third-party components
 CorbolSys non include componenti di terze parti. L'assistente locale, solo se lo attivi e premi *Scarica* (e se CorbolIp o
 CorbolPad non li hanno già scaricati), scarica sul PC:
