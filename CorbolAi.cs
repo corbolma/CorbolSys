@@ -42,6 +42,7 @@ namespace Corbol
         public string Role, Text;                               // Role: "user" o "assistant"
         public List<byte[]> Jpegs = new List<byte[]>();         // immagini allegate (solo messaggi "user")
         public AiMessage(string role, string text) { Role = role; Text = text; }
+        public AiMessage(string role, string text, byte[] jpeg) : this(role, text) { if (jpeg != null) Jpegs.Add(jpeg); }   // un'immagine sola (CorbolImg)
     }
 
     // Che cosa fa uno strumento: leggere è libero; cambiare qualcosa sul PC o mandare dati fuori chiede conferma
