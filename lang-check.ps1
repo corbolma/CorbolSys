@@ -10,7 +10,7 @@ $langDir = Join-Path $root 'lang'
 
 $lit = '"(?:[^"\\]|\\.)*"'
 $arg = "$lit(?:\s*\+\s*$lit)*"
-$call = [regex]"(?:\bL\.[TF]\(|\bMi\(|\bToggle\(\s*\w+\s*,)\s*$arg\s*,\s*(?<en>$arg)"
+$call = [regex]"(?:\bL\.[TF]\(|\bAiCore\.[TF]\(|(?<![\w.])T\(|\bMi\(|\bToggle\(\s*\w+\s*,)\s*$arg\s*,\s*(?<en>$arg)"
 # {0}, {1} and also formatted placeholders such as {0:0} or {0:0.0}
 $ph = '\{\d+(?::[^{}]*)?\}'
 
@@ -25,7 +25,7 @@ function Placeholders([string]$s) {
 }
 
 $keys = New-Object System.Collections.Generic.List[string]
-foreach ($f in Get-ChildItem $root -Filter *.cs | Sort-Object Name) {
+foreach ($f in Get-ChildItem $root -Filter *.cs | Sort-Object Name, 'CorbolAi.cs') {
     $src = Get-Content -Raw -Encoding UTF8 $f.FullName
     foreach ($m in $call.Matches($src)) {
         $k = Join-Literals $m.Groups['en'].Value

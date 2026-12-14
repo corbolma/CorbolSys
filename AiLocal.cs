@@ -21,6 +21,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using Corbol;
 
 namespace CorbolSys
 {
@@ -477,7 +478,7 @@ namespace CorbolSys
         public AiDownloadException(string msg) : base(msg) { }
     }
 
-    class LocalAi : IAiProvider
+    class LocalAi : IAiEngine
     {
         public static readonly LocalAi Instance = new LocalAi();
 
@@ -499,6 +500,8 @@ namespace CorbolSys
 
         public string Name { get { return L.T("Assistente locale", "Local assistant"); } }
         public bool SendsTextOutside { get { return false; } }
+        public AiCaps Caps { get { return AiCaps.Streaming | AiCaps.Tools; } }    // i modelli di CorbolIp non vedono le immagini
+        public float[][] Embed(string[] texts, CancellationToken cancel) { return null; }
 
         // Avvisi per l'interfaccia ("Avvio dell'assistente locale…", null = niente da dire); arrivano da altri thread
         public event Action<string> StatusChanged;
@@ -556,7 +559,7 @@ namespace CorbolSys
             AiResult res;
             for (int attempt = 0; ; attempt++)
             {
-                OpenAiProvider p;
+                OpenAiEngine p;
                 try { p = EnsureRunning(cancel, ResolveVariant(AiSettings.LocalVariant, gpuFailed)); }
                 catch (OperationCanceledException) { return new AiResult { Cancelled = true }; }
                 catch (Exception ex) { return new AiResult { Error = ex.Message }; }
@@ -589,15 +592,16 @@ namespace CorbolSys
             return res;
         }
 
-        OpenAiProvider Client()
+        OpenAiEngine Client()
         {
-            return new OpenAiProvider
+            return new OpenAiEngine
             {
                 BaseUrl = "http://127.0.0.1:" + port + "/v1",
                 ApiKey = key,
                 Model = "local",
                 DisplayName = Name,
                 Local = true,
+                NoVision = true,
                 TimeoutMs = 300000,   // su CPU lente la prima parola può tardare
                 Extra = new Dictionary<string, object>
                 {
@@ -611,7 +615,7 @@ namespace CorbolSys
 
         // ---- Avvio e arresto ----
 
-        OpenAiProvider EnsureRunning(CancellationToken cancel, string forceVariant = null)
+        OpenAiEngine EnsureRunning(CancellationToken cancel, string forceVariant = null)
         {
             lock (gate)
             {

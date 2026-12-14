@@ -7,6 +7,7 @@ using System.Drawing;
 using System.Linq;
 using System.Threading;
 using System.Windows.Forms;
+using Corbol;
 
 namespace CorbolSys
 {
@@ -30,7 +31,8 @@ namespace CorbolSys
         }
 
         readonly Action changed;
-        readonly CheckBox chkOn, chkAnon, chkGpu, chkCcWeb;
+        readonly CheckBox chkOn, chkAnon, chkGpu, chkCcWeb, chkShared;
+        bool loading;
         readonly RadioButton rLocal, rClaude, rClaudeCode, rOpenAi;
         readonly TextBox txtClaudeKey, txtOaKey;
         readonly ComboBox cbLocalModel, cbClaudeModel, cbEffort, cbCcModel, cbCcAccount, cbUrl, cbOaModel;
@@ -110,7 +112,7 @@ namespace CorbolSys
             claudeCtl.Add(lnkKey);
             y += 26;
             cbClaudeModel = new ComboBox { Location = new Point(L1, y), Width = W, DropDownStyle = ComboBoxStyle.DropDown };
-            cbClaudeModel.Items.AddRange(ClaudeProvider.Models);
+            cbClaudeModel.Items.AddRange(ClaudeEngine.Models);
             Row(claudeCtl, L.T("Modello:", "Model:"), cbClaudeModel, L0 + 18, y);
             y += 30;
             cbEffort = new ComboBox { Location = new Point(L1, y), Width = W, DropDownStyle = ComboBoxStyle.DropDownList };
@@ -126,7 +128,7 @@ namespace CorbolSys
             // ---- Claude Code (abbonamento dell'utente) ----
             rClaudeCode = new RadioButton { Text = L.T("Claude Code: usa il tuo abbonamento Claude (solo uso personale)", "Claude Code: uses your Claude subscription (personal use only)"), AutoSize = true, Location = new Point(L0, y) };
             y += 26;
-            string ccExe = ClaudeCodeProvider.FindExe();
+            string ccExe = ClaudeCodeEngine.FindExe();
             ccCtl.Add(Note(ccExe != null
                 ? L.T("Installato. Riceve solo il testo dell'analisi; se lo permetti sotto, può anche cercare su internet.", "Installed. It only receives the analysis text; if you allow it below, it can also search the internet.")
                 : L.T("Claude Code non è installato su questo PC: installalo e fai il login con il tuo account Claude.", "Claude Code is not installed on this PC: install it and log in with your Claude account."),
@@ -134,7 +136,7 @@ namespace CorbolSys
             y += 50;
             cbCcModel = new ComboBox { Location = new Point(L1, y), Width = W, DropDownStyle = ComboBoxStyle.DropDownList };
             cbCcModel.Items.Add(new Item("", L.T("Predefinito di Claude Code", "Claude Code default")));
-            foreach (var m in ClaudeCodeProvider.Models) cbCcModel.Items.Add(new Item(m, m));
+            foreach (var m in ClaudeCodeEngine.Models) cbCcModel.Items.Add(new Item(m, m));
             Row(ccCtl, L.T("Modello:", "Model:"), cbCcModel, L0 + 18, y);
             y += 30;
             // account: uno per ogni login di Claude Code (ognuno nella sua cartella di configurazione)
@@ -159,10 +161,11 @@ namespace CorbolSys
             y += 40;
 
             // ---- compatibile OpenAI ----
-            rOpenAi = new RadioButton { Text = L.T("Servizio compatibile OpenAI (OpenAI, Ollama, LM Studio...)", "OpenAI-compatible service (OpenAI, Ollama, LM Studio...)"), AutoSize = true, Location = new Point(L0, y) };
+            rOpenAi = new RadioButton { Text = L.T("Servizio compatibile OpenAI (OpenAI, Mistral, Groq, Ollama, LM Studio...)", "OpenAI-compatible service (OpenAI, Mistral, Groq, Ollama, LM Studio...)"), AutoSize = true, Location = new Point(L0, y) };
             y += 26;
             cbUrl = new ComboBox { Location = new Point(L1, y), Width = W, DropDownStyle = ComboBoxStyle.DropDown };
-            cbUrl.Items.AddRange(new object[] { "https://api.openai.com/v1", "https://openrouter.ai/api/v1", "http://localhost:11434/v1", "http://localhost:1234/v1" });
+            // i servizi già pronti del motore comune (CorbolAi.cs): OpenAI, Mistral, OpenRouter, Groq, Ollama, LM Studio
+            cbUrl.Items.AddRange(AiPresets.All.Select(pr => (object)pr.Url).ToArray());
             Row(oaCtl, L.T("Indirizzo:", "Address:"), cbUrl, L0 + 18, y);
             y += 30;
             txtOaKey = new TextBox { Location = new Point(L1, y), Width = W, UseSystemPasswordChar = true };
@@ -177,12 +180,23 @@ namespace CorbolSys
 
             chkAnon = new CheckBox
             {
-                Text = L.T("Nascondi nome del PC, dominio, nome utente e numeri di serie prima dell'invio",
-                           "Hide computer name, domain, user name and serial numbers before sending"),
+                Text = L.T("Nascondi i dati personali prima dell'invio (nome del PC, utente, numeri di serie, email, telefoni, chiavi...)",
+                           "Hide personal data before sending (computer name, user, serial numbers, emails, phone numbers, keys...)"),
                 AutoSize = false, Size = new Size(470, 50), Location = new Point(L0, y), CheckAlign = ContentAlignment.TopLeft, TextAlign = ContentAlignment.TopLeft
             };
-            y += 58;
+            y += 52;
+            // impostazioni comuni a tutte le app Corbol (CorbolAi.cs, AiStore)
+            chkShared = new CheckBox
+            {
+                Text = L.T("Stesse impostazioni in tutte le app Corbol (servizio, chiavi, modelli, dati personali)",
+                           "Same settings in all Corbol apps (service, keys, models, personal data)"),
+                AutoSize = false, Size = new Size(470, 40), Location = new Point(L0, y), CheckAlign = ContentAlignment.TopLeft, TextAlign = ContentAlignment.TopLeft
+            };
+            chkShared.CheckedChanged += delegate { if (!loading) SharedChanged(); };
+            y += 46;
 
+            // da qui la fascia in basso, sempre visibile: sopra si scorre se lo schermo è basso
+            int yFoot = y;
             btnTest = new Button { Text = L.T("Prova connessione", "Test connection"), Location = new Point(L0, y), Size = new Size(150, 30) };
             btnTest.Click += delegate { Test(); };
             lblTest = new Label { AutoSize = false, Location = new Point(L0 + 158, y + 1), Size = new Size(470 - 158, 46), ForeColor = Grey };
@@ -194,16 +208,55 @@ namespace CorbolSys
             AcceptButton = btnOk;
             CancelButton = btnCancel;
 
-            Controls.AddRange(new Control[] { chkOn, rLocal, rClaude, rClaudeCode, rOpenAi, chkAnon, btnTest, lblTest, btnOk, btnCancel,
-                                              Help.Button(this, Help.Assistant, new Point(L0 + 470 - 234, y)) });
-            Controls.AddRange(ccCtl.ToArray());
-            Controls.AddRange(localCtl.ToArray());
-            Controls.AddRange(claudeCtl.ToArray());
-            Controls.AddRange(oaCtl.ToArray());
+            var body = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+            var foot = new Panel { Dock = DockStyle.Bottom, Height = y + 44 - yFoot };
+            foreach (Control c in Controls.Cast<Control>().ToList()) body.Controls.Add(c);   // la nota aggiunta sopra
+            body.Controls.AddRange(new Control[] { chkOn, rLocal, rClaude, rClaudeCode, rOpenAi, chkAnon, chkShared });
+            body.Controls.AddRange(ccCtl.ToArray());
+            body.Controls.AddRange(localCtl.ToArray());
+            body.Controls.AddRange(claudeCtl.ToArray());
+            body.Controls.AddRange(oaCtl.ToArray());
+            var footCtl = new Control[] { btnTest, lblTest, btnOk, btnCancel, Help.Button(this, Help.Assistant, new Point(L0 + 470 - 234, y)) };
+            foreach (var c in footCtl) c.Top -= yFoot;
+            foot.Controls.AddRange(footCtl);
+            Controls.Add(body);
+            Controls.Add(foot);   // aggiunto dopo: si aggancia in basso per primo, il corpo riempie il resto
             ClientSize = new Size(L0 * 2 + 470, y + 44);
 
             // valori salvati
             chkOn.Checked = AiSettings.Enabled;
+            loading = true;
+            chkShared.Checked = AiSettings.Shared;
+            loading = false;
+            string lm = AiSettings.LocalModel;
+            cbLocalModel.SelectedIndex = Math.Max(0, cbLocalModel.Items.Cast<Item>().ToList().FindIndex(i => i.Id == lm));
+            chkGpu.Checked = AiSettings.LocalVariant != "cpu";
+            LoadServices();
+            rLocal.CheckedChanged += delegate { UpdateEnabled(); };
+            rClaude.CheckedChanged += delegate { UpdateEnabled(); };
+            rClaudeCode.CheckedChanged += delegate { UpdateEnabled(); };
+            chkOn.CheckedChanged += delegate { UpdateEnabled(); };
+            UpdateEnabled();
+            UpdateLocal();
+            Scale(new SizeF(UiFont.Scale, UiFont.Scale)); // coordinate pensate per 9 pt
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);   // qui la scala per i DPI è già applicata
+            // non più alta dello schermo (portatili): il corpo scorre, i pulsanti restano in fondo
+            var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+            if (Height > wa.Height)
+            {
+                Size = new Size(Width + SystemInformation.VerticalScrollBarWidth, wa.Height);
+                Location = new Point(wa.Left + (wa.Width - Width) / 2, wa.Top);
+            }
+        }
+
+
+        // Le impostazioni dei servizi (comuni o di CorbolIp, secondo AiSettings.Shared)
+        void LoadServices()
+        {
             chkAnon.Checked = AiSettings.Anonymize;
             string prov = AiSettings.Provider;
             rOpenAi.Checked = prov == AiSettings.OpenAi;
@@ -216,9 +269,6 @@ namespace CorbolSys
             cbCcModel.SelectedIndex = ci;
             FillAccounts(AiSettings.ClaudeCodeConfig);
             chkCcWeb.Checked = AiSettings.ClaudeCodeWeb;
-            string lm = AiSettings.LocalModel;
-            cbLocalModel.SelectedIndex = Math.Max(0, cbLocalModel.Items.Cast<Item>().ToList().FindIndex(i => i.Id == lm));
-            chkGpu.Checked = AiSettings.LocalVariant != "cpu";
             txtClaudeKey.Text = AiSettings.ClaudeKey;
             cbClaudeModel.Text = AiSettings.ClaudeModel;
             string eff = AiSettings.ClaudeEffort;
@@ -226,13 +276,16 @@ namespace CorbolSys
             cbUrl.Text = AiSettings.OpenAiUrl;
             txtOaKey.Text = AiSettings.OpenAiKey;
             cbOaModel.Text = AiSettings.OpenAiModel;
-            rLocal.CheckedChanged += delegate { UpdateEnabled(); };
-            rClaude.CheckedChanged += delegate { UpdateEnabled(); };
-            rClaudeCode.CheckedChanged += delegate { UpdateEnabled(); };
-            chkOn.CheckedChanged += delegate { UpdateEnabled(); };
-            UpdateEnabled();
-            UpdateLocal();
-            Scale(new SizeF(UiFont.Scale, UiFont.Scale)); // coordinate pensate per 9 pt
+        }
+
+        // Spunta "Stesse impostazioni in tutte le app": se le altre app hanno già scelto un servizio si mostrano le
+        // loro; se no restano queste, che diventeranno comuni con OK. Togliendola si torna a quelle di CorbolIp.
+        void SharedChanged()
+        {
+            bool was = AiSettings.Shared;
+            AiSettings.Shared = chkShared.Checked;
+            if (!chkShared.Checked || AiStore.Exists) { LoadServices(); UpdateEnabled(); }
+            AiSettings.Shared = was;   // si salva solo con OK
         }
 
         void Row(List<Control> group, string label, Control input, int x, int y)
@@ -361,7 +414,7 @@ namespace CorbolSys
         void FillAccounts(string select)
         {
             cbCcAccount.Items.Clear();
-            foreach (var a in ClaudeCodeProvider.Accounts()) cbCcAccount.Items.Add(new Item(a.Dir, a.Label));
+            foreach (var a in ClaudeCodeEngine.Accounts()) cbCcAccount.Items.Add(new Item(a.Dir, a.Label));
             int i = cbCcAccount.Items.Cast<Item>().ToList().FindIndex(x => string.Equals(x.Id, select ?? "", StringComparison.OrdinalIgnoreCase));
             if (i < 0 && !string.IsNullOrEmpty(select))
             {
@@ -379,7 +432,7 @@ namespace CorbolSys
                                      "Name of the new account (e.g. work). Claude Code opens in a window: log in with the other account, then close the window."));
             if (name == null) return;
             string err;
-            string dir = ClaudeCodeProvider.AddAccount(name, out err);
+            string dir = ClaudeCodeEngine.AddAccount(name, out err);
             if (dir == null) { ShowTest(err, ErrColor); return; }
             FillAccounts(dir);
             ShowTest(L.T("Fai il login nella finestra di Claude Code; poi riapri l'elenco Account per vedere l'email.",
@@ -388,9 +441,9 @@ namespace CorbolSys
 
         void LoginAgain()
         {
-            string exe = ClaudeCodeProvider.FindExe();
+            string exe = ClaudeCodeEngine.FindExe();
             if (exe == null) { ShowTest(L.T("Claude Code non è installato su questo PC.", "Claude Code is not installed on this PC."), ErrColor); return; }
-            try { ClaudeCodeProvider.OpenLogin(exe, SelectedAccount()); }
+            try { ClaudeCodeEngine.OpenLogin(exe, SelectedAccount()); }
             catch (Exception ex) { ShowTest(ex.Message, ErrColor); return; }
             ShowTest(L.T("Nella finestra di Claude Code scrivi /login ed entra con l'utenza giusta, poi riapri l'elenco Account.",
                          "In the Claude Code window type /login and sign in with the right account, then reopen the Account list."), Grey);
@@ -419,7 +472,7 @@ namespace CorbolSys
         {
             if (!chkOn.Checked || rLocal.Checked) return null;
             if (rClaudeCode.Checked)
-                return ClaudeCodeProvider.FindExe() == null ? L.T("Claude Code non è installato su questo PC.", "Claude Code is not installed on this PC.") : null;
+                return ClaudeCodeEngine.FindExe() == null ? L.T("Claude Code non è installato su questo PC.", "Claude Code is not installed on this PC.") : null;
             if (rClaude.Checked)
             {
                 if (txtClaudeKey.Text.Trim().Length == 0) return L.T("Inserisci la chiave API di Claude.", "Enter the Claude API key.");
@@ -433,7 +486,7 @@ namespace CorbolSys
             return null;
         }
 
-        IAiProvider FormProvider()
+        IAiEngine FormProvider()
         {
             if (rLocal.Checked)
             {
@@ -443,16 +496,17 @@ namespace CorbolSys
                 return LocalAi.Instance;
             }
             if (rClaudeCode.Checked)
-                return new ClaudeCodeProvider { Model = ((Item)cbCcModel.SelectedItem).Id, ConfigDir = SelectedAccount() };
+                return new ClaudeCodeEngine { Model = ((Item)cbCcModel.SelectedItem).Id, ConfigDir = SelectedAccount() };
             if (rClaude.Checked)
-                return new ClaudeProvider { ApiKey = txtClaudeKey.Text.Trim(), Model = cbClaudeModel.Text.Trim(), Effort = ((Item)cbEffort.SelectedItem).Id };
+                return new ClaudeEngine { ApiKey = txtClaudeKey.Text.Trim(), Model = cbClaudeModel.Text.Trim(), Effort = ((Item)cbEffort.SelectedItem).Id };
             string url = cbUrl.Text.Trim();
-            return new OpenAiProvider { BaseUrl = url, ApiKey = txtOaKey.Text.Trim(), Model = cbOaModel.Text.Trim(), Local = AiSettings.IsLocalUrl(url) };
+            return new OpenAiEngine { BaseUrl = url, ApiKey = txtOaKey.Text.Trim(), Model = cbOaModel.Text.Trim(), Local = AiCore.IsLocalUrl(url) };
         }
 
         void SaveAll()
         {
             AiSettings.Enabled = chkOn.Checked;
+            AiSettings.Shared = chkShared.Checked;   // prima delle altre: decide dove vanno le impostazioni qui sotto
             AiSettings.Anonymize = chkAnon.Checked;
             AiSettings.Provider = rOpenAi.Checked ? AiSettings.OpenAi : rClaude.Checked ? AiSettings.Claude : rClaudeCode.Checked ? AiSettings.ClaudeCode : AiSettings.Local;
             AiSettings.ClaudeCodeModel = ((Item)cbCcModel.SelectedItem).Id;
@@ -461,11 +515,13 @@ namespace CorbolSys
             AiSettings.LocalModel = SelectedModel().Id;
             AiSettings.LocalVariant = SelectedVariant();
             AiSettings.ClaudeKey = txtClaudeKey.Text.Trim();
-            AiSettings.ClaudeModel = cbClaudeModel.Text.Trim().Length > 0 ? cbClaudeModel.Text.Trim() : ClaudeProvider.DefaultModel;
+            AiSettings.ClaudeModel = cbClaudeModel.Text.Trim().Length > 0 ? cbClaudeModel.Text.Trim() : ClaudeEngine.DefaultModel;
             AiSettings.ClaudeEffort = ((Item)cbEffort.SelectedItem).Id;
             AiSettings.OpenAiUrl = cbUrl.Text.Trim();
             AiSettings.OpenAiKey = txtOaKey.Text.Trim();
             AiSettings.OpenAiModel = cbOaModel.Text.Trim();
+            var preset = AiPresets.ByUrl(cbUrl.Text);
+            AiSettings.OpenAiPreset = preset != null ? preset.Id : "";
             if (!AiSettings.Enabled || AiSettings.Provider != AiSettings.Local) LocalAi.Instance.Stop(); // libera la memoria
             saved = true;
             Settings.Save();
@@ -516,7 +572,7 @@ namespace CorbolSys
         {
             Uri u;
             if (!Uri.TryCreate(cbUrl.Text.Trim(), UriKind.Absolute, out u)) { ShowTest(CheckFields() ?? "", ErrColor); return; }
-            var prov = new OpenAiProvider { BaseUrl = cbUrl.Text.Trim(), ApiKey = txtOaKey.Text.Trim() };
+            var prov = new OpenAiEngine { BaseUrl = cbUrl.Text.Trim(), ApiKey = txtOaKey.Text.Trim() };
             btnList.Enabled = false;
             ShowTest(L.T("Lettura dei modelli...", "Reading models..."), Grey);
             var t = new Thread(delegate ()

@@ -14,6 +14,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
+using Corbol;
 
 namespace CorbolSys
 {
@@ -431,11 +432,11 @@ namespace CorbolSys
 
         // Gli strumenti passano solo dalle API (Claude, compatibili OpenAI). L'assistente locale (modello piccolo)
         // nelle prove diceva di aver controllato senza farlo; Claude Code parte senza strumenti.
-        static bool UsesTools(IAiProvider prov) { return prov is AiHttpProvider; }
+        static bool UsesTools(IAiEngine prov) { return prov is AiHttpEngine; }
 
         Anonymizer BuildAnon()
         {
-            var a = new Anonymizer();
+            var a = AiSettings.NewAnonymizer();
             a.Add(Environment.MachineName, "PC");
             if (an != null) a.Add(an.Domain, "DOMAIN");
             try { a.Add(Environment.UserName, "USER"); } catch { }
@@ -490,7 +491,7 @@ namespace CorbolSys
             string head = transcript.ToString();
             ShowAi(head + (prov == LocalAi.Instance && !LocalAi.Instance.Running
                 ? L.T("Avvio dell'assistente locale: la prima volta può richiedere fino a un minuto...", "Starting the local assistant: the first time it can take up to a minute...")
-                : L.F("{0} sta scrivendo...", "{0} is writing...", ClaudeCodeProvider.DisplayNameOf(prov))));
+                : L.F("{0} sta scrivendo...", "{0} is writing...", AiCore.DisplayName(prov))));
 
             var acc = new StringBuilder();
             var a = anon;
@@ -507,7 +508,7 @@ namespace CorbolSys
                     if (aiCts == cts) ShowAi(head + shown);
                 });
             };
-            var ccp = prov as ClaudeCodeProvider;
+            var ccp = prov as ClaudeCodeEngine;
             if (ccp != null && ccp.Web)   // ricerche su internet: una riga "» " come i controlli (non entra nella risposta)
                 ccp.ToolUse = use =>
                 {
@@ -578,7 +579,7 @@ namespace CorbolSys
             t.Start();
         }
 
-        static string SentText(IAiProvider prov, AiRequest req)
+        static string SentText(IAiEngine prov, AiRequest req)
         {
             var sb = new StringBuilder();
             sb.AppendLine(L.F("Servizio: {0}", "Service: {0}", prov.Name) + (prov.SendsTextOutside ? "" : " " + L.T("(sul PC, i dati non escono)", "(on this PC, data does not leave it)")));
@@ -601,7 +602,7 @@ namespace CorbolSys
         {
             if (lblService == null) return;
             var p = AiSettings.CurrentProvider();
-            string s = p != null ? ClaudeCodeProvider.DisplayNameOf(p) : L.T("non configurato", "not set up");
+            string s = p != null ? AiCore.DisplayName(p) : L.T("non configurato", "not set up");
             lblService.Text = L.F("Servizio: {0}", "Service: {0}", s);
             lblService.Invalidate();
         }
