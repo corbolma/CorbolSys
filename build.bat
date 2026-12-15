@@ -19,7 +19,7 @@ if exist lang for %%F in (lang\*.txt) do if /i not "%%~nF"=="_template" call set
   /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll /r:System.Web.Extensions.dll /r:System.Security.dll ^
   /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Management.dll ^
   /r:"%WPF%\PresentationFramework.dll" /r:"%WPF%\PresentationCore.dll" /r:"%WPF%\WindowsBase.dll" /r:System.Xaml.dll ^
-  CorbolSys.cs SysMonitor.cs Analysis.cs AnalysisForm.cs DiskSpaceForm.cs CleanupForm.cs SysTools.cs Ai.cs AiLocal.cs AiSettingsForm.cs Version.cs Lang.cs OldApp.cs TaskbarButton.cs Help.cs Welcome.cs Ports.cs PortsForm.cs PingWatch.cs PingForm.cs PingCapture.cs CorbolLink.cs CorbolAi.cs %LANGRES%
+  CorbolSys.cs SysMonitor.cs Analysis.cs AnalysisForm.cs DiskSpaceForm.cs CleanupForm.cs SysTools.cs Ai.cs AiLocal.cs CorbolAiForm.cs AiHost.cs Version.cs Lang.cs OldApp.cs TaskbarButton.cs Help.cs Welcome.cs Ports.cs PortsForm.cs PingWatch.cs PingForm.cs PingCapture.cs CorbolLink.cs CorbolAi.cs %LANGRES%
 if errorlevel 1 (
   echo Compilazione fallita.
   exit /b 1

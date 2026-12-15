@@ -79,7 +79,6 @@ namespace CorbolSys
         public static bool Anonymize
         {
             get { return AnonLevel != Anonymizer.Off; }
-            set { if (value != Anonymize) AnonLevel = value ? Anonymizer.Standard : Anonymizer.Off; }
         }
 
         // Una tabella di segnaposti nuova, con il livello e le parole riservate scelte e i valori noti del PC
@@ -88,6 +87,17 @@ namespace CorbolSys
             var a = new Anonymizer(AnonLevel == Anonymizer.Off ? Anonymizer.Standard : AnonLevel);
             foreach (var w in AnonWords.Split(new[] { '\n', ';' }, StringSplitOptions.RemoveEmptyEntries))
                 if (w.Trim().Length > 1) a.Words.Add(w.Trim());
+            a.AddKnown();
+            return last = a;
+        }
+
+        // La tabella dell'ultima richiesta, da mostrare nelle impostazioni ("Vedi i dati nascosti"); prima di ogni
+        // richiesta, o con l'anonimizzazione spenta, i soli dati del PC
+        static Anonymizer last;
+        public static Anonymizer CurrentAnonymizer()
+        {
+            if (AnonLevel != Anonymizer.Off) return last ?? NewAnonymizer();
+            var a = new Anonymizer(Anonymizer.Off);
             a.AddKnown();
             return a;
         }
@@ -144,6 +154,7 @@ namespace CorbolSys
         public static void Save() { if (SaveHandler != null) SaveHandler(); }
 
         public static string Get(string key, string def) { string v; return Values.TryGetValue(key, out v) ? v : def; }
+        public static void Remove(string key) { Values.Remove(key); }
         public static bool Get(string key, bool def) { string v = Get(key, ""); return v == "1" ? true : v == "0" ? false : def; }
         public static int Get(string key, int def) { int v; return int.TryParse(Get(key, ""), NumberStyles.Integer, CultureInfo.InvariantCulture, out v) ? v : def; }
         public static void Set(string key, int v) { Values[key] = v.ToString(CultureInfo.InvariantCulture); }

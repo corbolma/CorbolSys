@@ -705,6 +705,26 @@ namespace CorbolSys
             catch { return false; }
         }
 
+        // ---- Prova di velocità ----
+
+        // Token al secondo con il modello scelto, sul processore o sulla scheda video (serve il pacchetto llama.cpp per
+        // la scheda video, che fa girare anche la prova sul processore). Bloccante.
+        public double MeasureSpeed(bool gpu, CancellationToken cancel)
+        {
+            OpenAiEngine p;
+            lock (gate)
+            {
+                p = EnsureRunning(cancel, gpu ? "vulkan" : "cpu");
+                busy = true;
+            }
+            try { return p.MeasureSpeed(cancel); }
+            finally
+            {
+                busy = false;
+                Stop();     // la prossima richiesta riparte con la variante delle impostazioni
+            }
+        }
+
         // Chiude llama-server (per esempio prima di cancellare i file o cambiare modello)
         public void Stop()
         {
