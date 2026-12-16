@@ -345,6 +345,9 @@ The graphics card is not always faster: "Measure speed" tries the processor and 
 Measure speed = 
 Download = 
 {0} options = 
+Memory (all Corbol apps) = 
+Remember the answers and reuse them without asking the AI again = 
+It applies to all the apps and services. For now it is used by CorbolPrompt's Lisp, with (know ...). The answers stay on this PC, in readable files; recognized passwords and keys are not saved. Turning it off deletes nothing. = 
 Same settings in all Corbol apps = 
 Service, keys, models and personal data apply to all the Corbol apps that share them. Turning it on, the local assistant and the options stay each app's own. = 
 Test connection = 
